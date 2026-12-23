@@ -158,7 +158,7 @@ function render() {
     <div class="tracks"><div class="laneLabels"><span></span>${[t('Dialog', '对话'), t('Files', '文件'), t('Tools', '工具')].map((x, i) => `<span>${icon(['ask', 'edit', 'run'][i], 15)}${x}</span>`).join('')}</div>
     <div class="scrub"><canvas id="lanes" height="140" role="slider" aria-label="${t('Seek timeline', '定位时间线')}" tabindex="0" aria-valuemin="0"></canvas><div id="head"></div></div></div>
   </section>
-  <footer><span>${t('Drop a Codex or Claude Code .jsonl file anywhere.', '可直接拖入 Codex 或 Claude Code 的 .jsonl 文件。')}</span> <button data-a="sample">${t('Load demo', '打开示例')}</button> <span>v0.1.2</span></footer>
+  <footer><span>${t('Drop a Codex or Claude Code .jsonl file anywhere.', '可直接拖入 Codex 或 Claude Code 的 .jsonl 文件。')}</span> <button data-a="sample">${t('Load demo', '打开示例')}</button> <span>v0.1.3</span></footer>
   </main>`
   drawList()
   refresh()
