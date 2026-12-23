@@ -60,7 +60,7 @@ test('visible messages survive missing mirrors without exposing excluded channel
 test('interleaved results and unmatched ids cannot create extra clips', () => {
   const row = (p) => ({ type: 'response_item', payload: p })
   const call = (id) =>
-    row({ type: 'function_call', name: 'exec_command', arguments: '{"cmd":"run test"}', call_id: id })
+    row({ type: 'function_call', name: 'exec_command', arguments: '{"cmd":"npm test"}', call_id: id })
   const result = (id, n) => row({ type: 'function_call_output', call_id: id, output: 'Exit code: ' + n })
   assert.deepEqual(
     kinds(
@@ -76,6 +76,114 @@ test('interleaved results and unmatched ids cannot create extra clips', () => {
     ['pass', 'fail'],
   )
 })
+test('auto highlights select a matching recovery instead of unrelated successful shell commands', () => {
+  const raw = []
+  function run(cmd, code) {
+    const id = String(raw.length)
+    raw.push(
+      {
+        type: 'response_item',
+        payload: {
+          type: 'function_call',
+          name: 'exec_command',
+          arguments: JSON.stringify({ cmd }),
+          call_id: id,
+        },
+      },
+      {
+        type: 'response_item',
+        payload: { type: 'function_call_output', call_id: id, output: 'Exit code: ' + code },
+      },
+    )
+  }
+  run('npm test', 1)
+  run('git status', 0)
+  raw.push({ kind: 'edit', title: 'Update types' })
+  run('npm test', 0)
+  run('mkdir out', 0)
+  raw.push({ kind: 'say', title: 'Done' })
+  const { clips } = decode(JSON.stringify(raw))
+  assert.deepEqual(
+    clips.map((c) => c.kind),
+    ['fail', 'run', 'edit', 'pass', 'run', 'say'],
+  )
+  assert.deepEqual(
+    cut(clips, highlights(clips), true).map((c) => c.title),
+    ['npm test', 'Update types', 'npm test', 'Done'],
+  )
+  assert(clips[1].succeeded && clips[4].succeeded)
+})
+test('a 901-event log keeps a complete final repair within twelve clips', () => {
+  const rows = Array.from({ length: 901 }, (_, i) => ({
+    kind: ['ask', 'fail', 'edit', 'pass', 'read', 'run'][i % 6],
+    title: i % 6 === 1 || i % 6 === 3 ? 'npm test' : '',
+  }))
+  const result = highlights(rows)
+  assert(result.filter(Boolean).length <= 12)
+  for (const i of [895, 896, 897]) assert(result[i])
+})
+test('terminal colors, first error and the final test summary survive long output clipping', () => {
+  const output =
+    'Exit code: 1\n' +
+    'ok\n'.repeat(500) +
+    '\x1b[31mFAIL\x1b[0m focus.test.js\n' +
+    'more output\n'.repeat(180) +
+    '\n1 failed'
+  const row = (p) => ({ type: 'response_item', payload: p })
+  const s = decode(
+    JSON.stringify([
+      row({ type: 'function_call', name: 'exec_command', arguments: '{"cmd":"npm test"}', call_id: '1' }),
+      row({ type: 'function_call_output', call_id: '1', output }),
+    ]),
+  )
+  const detail = s.clips[0].detail
+  assert.equal(s.clips[0].kind, 'fail')
+  assert(detail.startsWith('npm test'))
+  assert(!detail.includes('[31m'))
+  assert(detail.length <= 2400 && detail.includes('FAIL focus.test.js') && detail.endsWith('1 failed'))
+})
+test('system wrappers, compact summaries and sidechains stay out of user text', () => {
+  const hidden = [
+    '# AGENTS.md instructions for /sample',
+    '<command-name>/x',
+    '<task-notification>',
+    '<local-command-stdout>',
+    '<subagent_notification>',
+  ].map((content) => ({ type: 'user', message: { content } }))
+  for (const key of ['isMeta', 'isSidechain', 'isCompactSummary', 'isApiErrorMessage'])
+    hidden.push({ type: 'user', [key]: true, message: { content: 'skip' } })
+  hidden.push({
+    type: 'response_item',
+    payload: { type: 'message', role: 'user', content: '# AGENTS.md instructions for /sample' },
+  })
+  hidden.push({ type: 'user', message: { content: 'Keep my question' } })
+  assert.deepEqual(
+    decode(JSON.stringify(hidden)).clips.map((x) => x.detail),
+    ['Keep my question'],
+  )
+})
+test('technical summary and optional masking omit sample private markers', () => {
+  const rows = [
+    {
+      kind: 'fail',
+      title: 'npm test -- private-name',
+      detail: 'sk-' + 'x'.repeat(18) + ' name@example.org',
+      path: 'C:\\Users\\private-name\\src\\index.ts',
+    },
+    { kind: 'edit', path: '/home/private-name/sample.ts', detail: 'token=private-name' },
+    { kind: 'run', title: 'private-name --secret' },
+  ]
+  const chosen = [true, true, true]
+  const result = JSON.stringify(require('../web/core.js').summary(rows, chosen))
+  assert(result.includes('npm test') && result.includes('.ts') && result.includes('1 failed'))
+  assert(!/private-name|example.org|sk-|sample\.ts/.test(result))
+  const { masked, hits } = require('../web/core.js').audit(cut(rows, chosen, true))
+  assert.deepEqual(new Set(hits.map((x) => x.type)), new Set(['key', 'email', 'home']))
+  assert(!/sk-|example.org|Users|\/home\/|token=/.test(JSON.stringify(masked)))
+  assert(rows[0].detail.includes('sk-'))
+  assert(!JSON.stringify(hits).includes('private-name'))
+})
+
 test('default export is an allowlist, including after a reveal or future field additions', () => {
   const rows = [
     {

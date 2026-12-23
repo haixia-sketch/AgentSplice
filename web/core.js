@@ -7,15 +7,73 @@ const Splice = (() => {
     maxClips = 5000,
     maxChars = 2400,
     maxBytes = 32 * 1024 * 1024
-  const clean = (v) =>
-    typeof v === 'string'
-      ? v.replace(/[\u0000-\u0008\u000b-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, '').trim()
-      : ''
+  function clean(v) {
+    if (typeof v !== 'string') return ''
+    return v
+      .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\|$)/g, '')
+      .replace(/(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]/g, '')
+      .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, '')
+      .trim()
+  }
   const short = (v, n = maxChars) => {
     const s = clean(v)
-    return s.length > n ? s.slice(0, n - 1) + '…' : s
+    if (s.length <= n) return s
+    if (n < 500) return s.slice(0, n - 1) + '…'
+    const start = Math.floor(n * 0.36)
+    const middle = s.slice(start, s.length - Math.floor(n * 0.45))
+    const error = middle.match(
+      /^.{0,140}\b(?:FAIL(?:ED)?|ERROR|Exception|AssertionError)\b[^\n]{0,140}/im,
+    )?.[0]
+    const gap = error ? '\n…\n' + error + '\n…\n' : '\n…\n'
+    return s.slice(0, start) + gap + s.slice(-(n - start - gap.length))
   }
   const first = (v) => short(v, 160).split('\n')[0]
+  // Only fixed, public phrases can enter a summary. Never repeat arbitrary
+  // arguments, script names, paths or tokens back into a summary.
+  function commandInfo(raw) {
+    const cmd = clean(raw)
+      .toLowerCase()
+      .replace(/^\$\s*/, '')
+      .split(/\r?\n/)[0]
+      .replace(/\s+/g, ' ')
+      .trim()
+    const tests = [
+      [/^(npm|pnpm|yarn|bun) (?:run )?(?:test|t)(?:\b|:)/, 'test', 'JS tests'],
+      [/^(?:npx |pnpm exec |bunx )?(?:jest|vitest|mocha|playwright test|cypress run)\b/, 'test', 'JS tests'],
+      [/^node (?:[^ ]+ )*--test\b/, 'test', 'node --test'],
+      [
+        /^(?:python(?:3(?:\.\d+)?)? -m |uv run |poetry run )?(?:py\.test|pytest|unittest)\b/,
+        'test',
+        'Python tests',
+      ],
+      [/^go test\b/, 'test', 'go test'],
+      [/^cargo test\b/, 'test', 'cargo test'],
+      [/^dotnet test\b/, 'test', 'dotnet test'],
+      [/^(?:make test|mvn test|gradle test|\.\/gradlew test|bundle exec rspec)\b/, 'test', 'Tests'],
+      [
+        /^(?:(?:npm|yarn|pnpm|bun) (?:run )?(?:check|typecheck|lint)|(?:npx )?(?:eslint|tsc|ruff)|go vet|cargo (?:check|clippy))\b/,
+        'check',
+        'Static checks',
+      ],
+      [
+        /^(?:(?:npm|yarn|pnpm|bun) (?:run )?build|go build|cargo build|dotnet build|cmake --build)\b/,
+        'build',
+        'Build',
+      ],
+    ]
+    for (const [pattern, group, label] of tests)
+      if (pattern.test(cmd)) {
+        const js = cmd.match(/^(npm|yarn|pnpm|bun) (?:run )?test(?:\s|$)/)
+        return { group, cmd, label: js ? js[1] + ' test' : label }
+      }
+    return { group: '', cmd, label: '' }
+  }
+  function info(row) {
+    if (row.command) return commandInfo(row.command)
+    const firstLine = first(row.detail)
+    const meta = commandInfo(firstLine)
+    return meta.group ? meta : commandInfo(row.title)
+  }
   function unpack(x) {
     if (typeof x !== 'string') return x || {}
     try {
@@ -75,7 +133,7 @@ const Splice = (() => {
       const text = message(content)
       if (!text || !['user', 'assistant'].includes(role)) return
       if (
-        /^<(?:environment_context|permissions instructions|system-reminder|developer_instructions|user_instructions|turn_aborted|local-command-)/i.test(
+        /^(?:#\s*AGENTS\.md instructions for\b|<(?:environment_context|permissions instructions|system-reminder|developer_instructions|user_instructions|turn_aborted|local-command-|command-name|command-message|command-args|task-notification|subagent_notification|teammate-message|context_summary|system_instruction|user_action|functions\.)\b)/i.test(
           text,
         )
       )
@@ -134,6 +192,7 @@ const Splice = (() => {
         delta || patch || clean(input.content) || clean(cmd) || clean(input.pattern) || file || display
       const label = first(cmd) || first(file) || first(input.pattern) || display
       const c = add(kind, label, detail, file, at)
+      if (c && kind === 'run') c.command = short(cmd, 500)
       if (c && typeof id === 'string' && id) calls.set(id, c)
     }
     function result(id, value, isError, at, code) {
@@ -156,7 +215,10 @@ const Splice = (() => {
       const hasExit = exit != null && /^-?\d+$/.test(String(exit))
       const fail = isError === true || (hasExit && Number(exit) !== 0)
       if (fail) c.kind = 'fail'
-      else if (c.kind === 'run' && (hasExit || isError === false)) c.kind = 'pass'
+      else if (c.kind === 'run' && (hasExit || isError === false)) {
+        c.succeeded = true
+        if (info(c).group) c.kind = 'pass'
+      }
       if (text) c.detail = short(c.detail + '\n\n' + text)
       const end = Date.parse(at)
       if (Number.isFinite(end) && c.at !== null && end > c.at) c.elapsed = end - c.at
@@ -168,6 +230,16 @@ const Splice = (() => {
         return
       }
       const rawTime = row.timestamp ?? row.time
+      if (
+        row.isSidechain ||
+        row.isCompactSummary ||
+        row.isMeta ||
+        row.isApiErrorMessage ||
+        row.message?.model === '<synthetic>'
+      ) {
+        ignored++
+        return
+      }
       const at = typeof rawTime === 'number' || typeof rawTime === 'string' ? rawTime : null
       if (row.type === 'session_meta' || row.type === 'turn_context') {
         markProvider('Codex')
@@ -277,17 +349,125 @@ const Splice = (() => {
     return { clips, provider, malformed, ignored, trimmed, records }
   }
   function highlights(rows) {
-    const selected = new Set([0, rows.length - 1])
+    // Reserve the last failure, its nearest patch and a matching recovery
+    // before spending space on context. Only emit clips in source order.
+    const selected = new Set(),
+      max = 12
+    const keep = (i) => {
+      if (i >= 0 && i < rows.length && selected.size < max) selected.add(i)
+    }
+    const firstAsk = rows.findIndex((x) => x.kind === 'ask')
+    const lastSay = rows.findLastIndex((x) => x.kind === 'say')
+    const failures = [],
+      passes = [],
+      edits = []
+    const meta = rows.map(info)
     rows.forEach((r, i) => {
-      if (['ask', 'fail', 'edit'].includes(r.kind)) selected.add(i)
-      if (r.kind === 'fail') {
-        const pass = rows.findIndex((v, k) => k > i && v.kind === 'pass')
-        if (pass !== -1) selected.add(pass)
-      }
+      if (r.kind === 'fail') failures.push(i)
+      if (r.kind === 'edit') edits.push(i)
+      if (
+        r.kind === 'pass' &&
+        (meta[i].group || !/^(git |mkdir |cd |ls |echo |pwd\b|dir\b)/.test(meta[i].cmd))
+      )
+        passes.push(i)
     })
-    const lastPass = rows.map((v) => v.kind).lastIndexOf('pass')
-    if (lastPass >= 0) selected.add(lastPass)
-    return rows.map((v, i) => selected.has(i))
+    keep(firstAsk)
+    keep(lastSay)
+    const keepArc = (f) => {
+      if (f === undefined) return
+      keep(f)
+      const same = passes.find((i) => i > f && meta[i].cmd && meta[i].cmd === meta[f].cmd)
+      const related = passes.find((i) => i > f && meta[i].group && meta[i].group === meta[f].group)
+      const end =
+        same ??
+        related ??
+        (!meta[f].group ? passes.find((i) => i > f && meta[i].group === 'test') : undefined)
+      keep(end)
+      keep(edits.findLast((i) => i > f && i < (end ?? rows.length)))
+      keep(edits.findLast((i) => i < f))
+    }
+    keepArc(failures.at(-1))
+    const lastTest = failures.findLast((i) => meta[i].group === 'test')
+    if (lastTest !== failures.at(-1)) keepArc(lastTest)
+    keep(passes.findLast((i) => meta[i].group === 'test'))
+    keep(passes.at(-1))
+    keep(edits.at(-1))
+    keep(rows.findLastIndex((x) => x.kind === 'ask'))
+    for (const f of failures.slice(-4).reverse()) keepArc(f)
+    for (const i of edits.slice(-3).reverse()) keep(i)
+    if (!selected.size) {
+      keep(0)
+      keep(rows.length - 1)
+    }
+    return rows.map((_, i) => selected.has(i))
+  }
+  function summary(rows, selected, zh = false) {
+    const chosen = rows.filter((_, i) => selected[i])
+    const count = (k) => chosen.filter((x) => x.kind === k).length
+    const stats = zh
+      ? `通过 ${count('pass')} · 失败 ${count('fail')}`
+      : `${count('pass')} passed · ${count('fail')} failed`
+    return chosen.map((row) => {
+      const kind = kinds.includes(row.kind) ? row.kind : 'tool'
+      const ext = clean(row.path)
+        .toLowerCase()
+        .match(
+          /\.(?:js|ts|jsx|tsx|css|html|json|toml|xml|yaml|yml|py|go|rs|java|cs|cpp|cc|h|rb|sql|md|sh|ps1|vue|svelte|swift|kt|dart)$/,
+        )?.[0]
+      const name = zh
+        ? {
+            ask: '提出任务',
+            say: '助手回复',
+            read: '检查文件',
+            edit: '编辑文件',
+            tool: '工具调用',
+            run: '运行命令',
+            pass: '检查通过',
+            fail: '操作失败',
+          }
+        : {
+            ask: 'Request',
+            say: 'Agent reply',
+            read: 'Inspect file',
+            edit: 'Edit file',
+            tool: 'Tool call',
+            run: 'Command',
+            pass: 'Check passed',
+            fail: 'Failure',
+          }
+      const title = name[kind] + (['read', 'edit'].includes(kind) && ext ? ' · ' + ext : '')
+      const label = ['fail', 'pass', 'run'].includes(kind) ? info(row).label : ''
+      return { kind, title, detail: [title, label, stats].filter(Boolean).join('\n\n') }
+    })
+  }
+  // Best effort only. Report categories and positions, never matched values.
+  function audit(rows) {
+    const patterns = [
+      [
+        'key',
+        /\b(?:sk-[a-z0-9_-]{8,}|gh[pousr]_[a-z0-9_]{10,}|github_pat_[a-z0-9_]{12,}|AKIA[A-Z0-9]{16}|xox[baprs]-[\w-]{8,}|Bearer\s+[\w.+=/-]{8,})/gi,
+      ],
+      ['key', /\b(?:api[_-]?key|access[_-]?token|password|secret|token)["']?\s*[:=]\s*["']?[^\s"',;]{4,}/gi],
+      ['email', /\b[\w.+-]{1,64}@[\w.-]{1,190}\.[a-z]{2,32}\b/gi],
+      ['home', /(?:[a-z]:[\\/]Users[\\/]|\/(?:Users|home)\/)[^\\/\r\n"']{1,128}/gi],
+    ]
+    const hits = []
+    const masked = rows.map((row, i) => {
+      const next = { ...row }
+      for (const field of ['title', 'detail', 'path']) {
+        if (!next[field]) continue
+        for (const [type, pattern] of patterns) {
+          let count = 0
+          next[field] = next[field].replace(pattern, () => {
+            count++
+            return '[redacted]'
+          })
+          if (count) hits.push({ clip: i + 1, field, type, count })
+        }
+      }
+      return next
+    })
+    return { hits, masked }
   }
   // Share only an enumerated event kind unless the user explicitly opts in.
   // Construct fresh objects to avoid copying paths, dates, ids or future fields.
@@ -303,8 +483,10 @@ const Splice = (() => {
     if (ms === null || !Number.isFinite(ms)) return '—'
     const s = Math.max(0, Math.floor(ms / 1000)),
       pad = (v) => String(v).padStart(2, '0')
-    return (s >= 3600 ? pad(Math.floor(s / 3600)) + ':' : '') + pad(Math.floor(s / 60) % 60) + ':' + pad(s % 60)
+    return (
+      (s >= 3600 ? pad(Math.floor(s / 3600)) + ':' : '') + pad(Math.floor(s / 60) % 60) + ':' + pad(s % 60)
+    )
   }
-  return { decode, cut, highlights, clock, kinds, maxClips, maxRecords, maxBytes }
+  return { decode, cut, highlights, summary, audit, clock, kinds, maxClips, maxRecords, maxBytes }
 })()
 if (typeof module !== 'undefined') module.exports = Splice
