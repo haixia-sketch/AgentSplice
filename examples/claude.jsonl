@@ -1,0 +1,7 @@
+{"type":"user","timestamp":"2026-01-01T11:00:00Z","message":{"role":"user","content":"Keep the last frame visible."}}
+{"type":"assistant","timestamp":"2026-01-01T11:00:01Z","message":{"role":"assistant","content":[{"type":"tool_use","name":"Read","id":"read","input":{"file_path":"src/player.ts"}}]}}
+{"type":"user","timestamp":"2026-01-01T11:00:02Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"read","content":"return frames[i]","is_error":false}]}}
+{"type":"assistant","timestamp":"2026-01-01T11:00:06Z","message":{"role":"assistant","content":[{"type":"tool_use","name":"Edit","id":"patch","input":{"file_path":"src/player.ts","old_string":"return frames[i]","new_string":"return frames[Math.min(i, frames.length - 1)]"}}]}}
+{"type":"assistant","timestamp":"2026-01-01T11:00:09Z","message":{"role":"assistant","content":[{"type":"tool_use","name":"Bash","id":"test","input":{"command":"npm test"}}]}}
+{"type":"user","timestamp":"2026-01-01T11:00:10Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"test","content":[{"type":"text","text":"All six passed."}],"is_error":false}]}}
+{"type":"assistant","timestamp":"2026-01-01T11:00:11Z","message":{"role":"assistant","content":[{"type":"text","text":"The frame now stays visible."}]}}

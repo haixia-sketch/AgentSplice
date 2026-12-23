@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Edit a coding agent session into a private, playable highlight reel right in your browser. Import Codex and Claude Code JSONL files.">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>AgentSplice — Coding session editor</title>
+<link rel="icon" href="mark.svg">
+<link rel="stylesheet" href="style.css">
+<script defer src="core.js"></script>
+<script defer src="stage.js"></script>
+<script defer src="sample.js"></script>
+<script defer src="app.js"></script>
+</head><body>
+<input type="file" id="file" accept=".json,.jsonl,.ndjson" hidden>
+<div id="root"></div><dialog id="dialog"></dialog>
+<div id="drop" hidden></div><div id="notice" hidden role="status"></div>
+<noscript>Enable JavaScript to replay sessions.</noscript></body></html>
