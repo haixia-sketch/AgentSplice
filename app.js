@@ -158,7 +158,7 @@ function render() {
     <div class="tracks"><div class="laneLabels"><span></span>${[t('Dialog', '对话'), t('Files', '文件'), t('Tools', '工具')].map((x, i) => `<span>${icon(['ask', 'edit', 'run'][i], 15)}${x}</span>`).join('')}</div>
     <div class="scrub"><canvas id="lanes" height="140" role="slider" aria-label="${t('Seek timeline', '定位时间线')}" tabindex="0" aria-valuemin="0"></canvas><div id="head"></div></div></div>
   </section>
-  <footer><span>${t('Drop a Codex or Claude Code .jsonl file anywhere.', '可直接拖入 Codex 或 Claude Code 的 .jsonl 文件。')}</span> <button data-a="sample">${t('Load demo', '打开示例')}</button> <span>v0.1.3</span></footer>
+  <footer><span>${t('Drop a Codex or Claude Code .jsonl file anywhere.', '可直接拖入 Codex 或 Claude Code 的 .jsonl 文件。')}</span> <button data-a="sample">${t('Load demo', '打开示例')}</button> <span>v0.1.4</span></footer>
   </main>`
   drawList()
   refresh()
@@ -392,7 +392,7 @@ function share() {
     t('Export reel', '导出回放'),
     `<div class="facts">1280 × 720 · ${indices.length} ${t('clips', '个片段')} · ${Splice.clock(seconds * 1000)}</div>
  <label class="mode"><input type="radio" name="mode" value="safe" checked><span><b>${t('Event types only', '只含事件类型')}</b><small>${t('No source text, timestamps, paths or captions.', '不含原文、时间戳、路径或字幕。')}</small></span></label>
- <label class="mode"><input type="radio" name="mode" value="summary"><span><b>${t('Technical summary', '技术摘要')}</b><small>${t('Known commands, file extensions and pass / fail counts. No arguments.', '仅含常用命令类别、扩展名和通过、失败次数。省去参数。')}</small></span></label>
+ <label class="mode"><input type="radio" name="mode" value="summary"><span><b>${t('Technical summary', '技术摘要')}</b><small>${t('Event types, command labels and file extensions. No arguments or filenames.', '显示事件类型、命令标签和文件扩展名。省去参数和文件名。')}</small></span></label>
  <label class="mode"><input type="radio" name="mode" value="notes" ${hasNotes ? '' : 'disabled'}><span><b>${t('My captions', '我的字幕')}</b><small>${hasNotes ? t('Event types and your written captions only.', '仅含事件类型和你写的字幕。') : t('Add captions in event details first.', '请先在事件详情中添加字幕。')}</small></span></label>
  <label class="mode"><input type="radio" name="mode" value="text"><span><b>${t('Include source text', '包含日志原文')}</b><small>${t('May expose messages, code, paths and credentials.', '可能泄露消息、代码、路径和密钥。')}</small></span></label>
  <div id="review"></div>
