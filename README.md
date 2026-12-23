@@ -54,7 +54,7 @@ WebM requires canvas recording and MediaRecorder support. Keep the tab visible a
 
 ## Develop
 
-Test status is inferred from the log. The editor looks for complete summary lines such as `Tests: 6 passed, 6 total». Words like “2 errors” inside a passing test name are ignored. A nonzero exit code or explicit failure count overrides a successful shell status. A pipeline without a clear result gets an **Unknown** label. An exact retry can stay in the cut with that label. Runner detection is approximate, especially with truncated logs or custom reporters. Check the original output before citing a result.
+Test status is inferred from the log. The editor looks for complete summary lines such as `Tests: 6 passed, 6 total`. Words like “2 errors” inside a passing test name are ignored. A nonzero exit code or explicit failure count overrides a successful shell status. A pipeline without a clear result gets an **Unknown** label. An exact retry can stay in the cut with that label. Runner detection is approximate, especially with truncated logs or custom reporters. Check the original output before citing a result.
 
 The parser recognizes a subset of session records. Its exclusions include [Codex instruction headers](https://github.com/openai/codex/issues/29535), [Claude Code sidechains and summaries](https://github.com/anthropics/claude-code/issues/16944) and [common runtime wrappers](https://github.com/Ann-Diana/codex-claude-code-chat-exporter/blob/main/docs/claude-code-source.md). A successful shell command only becomes a pass when it resembles a supported test, build or check. Highlight selection prefers the same command after a failure, then a related check. Long output keeps the beginning, a matching error line when available and the end.
 
