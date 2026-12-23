@@ -2,7 +2,7 @@
 // Normalization is intentionally lossy. Only visible messages and tool activity
 // are candidates for a clip. No tool call is ever executed.
 const Splice = (() => {
-  const kinds = ['ask', 'say', 'read', 'edit', 'run', 'tool', 'pass', 'fail']
+  const kinds = ['ask', 'say', 'read', 'edit', 'run', 'tool', 'pass', 'fail', 'unknown']
   const maxRecords = 50000,
     maxClips = 5000,
     maxChars = 2400,
@@ -32,12 +32,85 @@ const Splice = (() => {
   // arguments, script names, paths or tokens back into a summary.
   function commandInfo(raw) {
     const cmd = clean(raw)
-      .toLowerCase()
       .replace(/^\$\s*/, '')
-      .split(/\r?\n/)[0]
-      .replace(/\s+/g, ' ')
       .trim()
+    let body = cmd.slice(0, 4096)
+    for (let depth = 0; depth < 4; depth++) {
+      const wrapper = body.match(
+        /^(?:(?:\S*[/\\])?(?:bash|zsh|sh|fish|ksh|dash)(?:\.exe)?\s+-[a-z]*c|(?:\S*[/\\])?(?:pwsh|powershell)(?:\.exe)?(?:\s+-(?:noprofile|noninteractive|nologo))*\s+-(?:c|command)|cmd(?:\.exe)?\s+\/c)\s+([\s\S]+)$/i,
+      )
+      if (!wrapper) break
+      body = wrapper[1].trim()
+      if (/^['"]/.test(body) && body[0] === body.at(-1)) body = body.slice(1, -1)
+    }
+    // Split outside quotes. These are labels only. Never run or expand the shell.
+    const segments = []
+    let part = '',
+      quote = ''
+    for (let i = 0; i < body.length; i++) {
+      const c = body[i]
+      if (c === '\\' && i + 1 < body.length) {
+        part += c + body[++i]
+        continue
+      }
+      if (quote) {
+        if (c === quote) quote = ''
+        part += c
+        continue
+      }
+      if (c === "'" || c === '"') {
+        quote = c
+        part += c
+        continue
+      }
+      if (c === '|' || c === ';' || c === '\n' || (c === '&' && body[i + 1] === '&')) {
+        const op = (c === '|' || c === '&') && body[i + 1] === c ? c + body[++i] : c
+        segments.push({ part, op })
+        part = ''
+        continue
+      }
+      part += c
+    }
+    segments.push({ part, op: '' })
+    let best = null
+    for (const [i, s] of segments.entries()) {
+      let part = s.part.trim().replace(/\s+/g, ' ').toLowerCase()
+      for (let n = 0; n < 10; n++) {
+        const trimmed = part.replace(
+          /^(?:env|sudo(?: -[a-z]+)*|timeout \d+(?:\.\d+)?[smhd]?|[a-z_]\w*=(?:"[^"]*"|'[^']*'|\S+)|uv run|poetry run|npx (?:--yes|-y))\s+/i,
+          '',
+        )
+        if (trimmed === part) break
+        part = trimmed
+      }
+      part = part
+        .replace(/^(?:\.\/)?node_modules\/\.bin\//, '')
+        .replace(
+          /^(npm|pnpm|yarn|bun) (?:(?:--prefix|--filter|--cwd|--workspace|-c|-w|-f)(?:=| )(?:"[^"]*"|'[^']*'|\S+) )+/,
+          '$1 ',
+        )
+      const match = identify(part)
+      if (!match.group) continue
+      const uncertain = segments
+        .slice(i)
+        .some(
+          (v, j) =>
+            v.op === '|' ||
+            v.op === '||' ||
+            ((v.op === ';' || v.op === '\n') && segments[i + j + 1]?.part.trim()),
+        )
+      if (!best || match.group === 'test')
+        best = { ...match, cmd, uncertain: uncertain || cmd.length > 4096 || !!quote }
+    }
+    return best || { group: '', cmd, label: '', uncertain: false }
+  }
+  function identify(cmd) {
     const tests = [
+      [
+        /^(?:deno test|php artisan test|swift test|ctest|make check|node (?:\.\/)?(?:tests?|spec)\/[^\s]+\.[mc]?js)\b/,
+        'test',
+        'Tests',
+      ],
       [/^(npm|pnpm|yarn|bun) (?:run )?(?:test|t)(?:\b|:)/, 'test', 'JS tests'],
       [/^(?:npx |pnpm exec |bunx )?(?:jest|vitest|mocha|playwright test|cypress run)\b/, 'test', 'JS tests'],
       [/^node (?:[^ ]+ )*--test\b/, 'test', 'node --test'],
@@ -67,6 +140,18 @@ const Splice = (() => {
         return { group, cmd, label: js ? js[1] + ' test' : label }
       }
     return { group: '', cmd, label: '' }
+  }
+  function testEvidence(raw) {
+    const s = clean(raw)
+    const failed =
+      /\b[1-9]\d*\s+(?:tests?\s+)?(?:failed|failures?|errors?)\b|\b(?:failed|failures?|errors?)\s*[:=]\s*[1-9]\d*\b|^\s*(?:FAIL(?:ED)?(?:\s|\t|$)|not ok \d+|# fail [1-9]\d*\b)|\bFAILED\s*\(\s*(?:failures|errors)=[1-9]\d*/im.test(
+        s,
+      )
+    const passed =
+      /\b[1-9]\d*\s+(?:tests?\s+)?passed\b|^\s*(?:PASS(?:\s|$)|OK\s*$|# pass [1-9]\d*\b)|\btest result:\s*ok\b|\b(?:tests?\s+)?passed\s*[:=]\s*[1-9]\d*\b/im.test(
+        s,
+      )
+    return { failed, passed }
   }
   function info(row) {
     if (row.command) return commandInfo(row.command)
@@ -192,7 +277,7 @@ const Splice = (() => {
         delta || patch || clean(input.content) || clean(cmd) || clean(input.pattern) || file || display
       const label = first(cmd) || first(file) || first(input.pattern) || display
       const c = add(kind, label, detail, file, at)
-      if (c && kind === 'run') c.command = short(cmd, 500)
+      if (c && kind === 'run') c.command = clean(cmd).slice(0, 4097)
       if (c && typeof id === 'string' && id) calls.set(id, c)
     }
     function result(id, value, isError, at, code) {
@@ -213,11 +298,25 @@ const Splice = (() => {
           /(?:Process exited with code|Exit code:|exit_code["']?\s*:|exited with status)\s*(-?\d+)/i,
         )?.[1]
       const hasExit = exit != null && /^-?\d+$/.test(String(exit))
-      const fail = isError === true || (hasExit && Number(exit) !== 0)
+      const meta = info(c)
+      const rawOutput =
+        typeof obj?.output === 'string'
+          ? obj.output
+          : typeof value === 'string'
+            ? value
+            : Array.isArray(value)
+              ? value
+                  .filter((v) => v?.type === 'text')
+                  .map((v) => v.text)
+                  .join('\n')
+              : [value?.stdout, value?.stderr, text].filter((v) => typeof v === 'string').join('\n')
+      const evidence = c.kind === 'run' && meta.group === 'test' ? testEvidence(rawOutput) : {}
+      const fail = isError === true || (hasExit && Number(exit) !== 0) || evidence.failed
       if (fail) c.kind = 'fail'
-      else if (c.kind === 'run' && (hasExit || isError === false)) {
+      else if (c.kind === 'run' && meta.group && meta.uncertain && !evidence.passed) c.kind = 'unknown'
+      else if (c.kind === 'run' && (hasExit || isError === false || evidence.passed)) {
         c.succeeded = true
-        if (info(c).group) c.kind = 'pass'
+        if (meta.group) c.kind = 'pass'
       }
       if (text) c.detail = short(c.detail + '\n\n' + text)
       const end = Date.parse(at)
@@ -376,10 +475,17 @@ const Splice = (() => {
     const keepArc = (f) => {
       if (f === undefined) return
       keep(f)
-      const same = passes.find((i) => i > f && meta[i].cmd && meta[i].cmd === meta[f].cmd)
+      const same = rows.findIndex(
+        (r, i) =>
+          i > f &&
+          (r.succeeded || r.kind === 'pass') &&
+          meta[i].cmd &&
+          meta[i].cmd.length <= 4096 &&
+          meta[i].cmd === meta[f].cmd,
+      )
       const related = passes.find((i) => i > f && meta[i].group && meta[i].group === meta[f].group)
       const end =
-        same ??
+        (same >= 0 ? same : undefined) ??
         related ??
         (!meta[f].group ? passes.find((i) => i > f && meta[i].group === 'test') : undefined)
       keep(end)
@@ -422,6 +528,7 @@ const Splice = (() => {
             edit: '编辑文件',
             tool: '工具调用',
             run: '运行命令',
+            unknown: '结果未知',
             pass: '检查通过',
             fail: '操作失败',
           }
@@ -432,11 +539,12 @@ const Splice = (() => {
             edit: 'Edit file',
             tool: 'Tool call',
             run: 'Command',
+            unknown: 'Result unknown',
             pass: 'Check passed',
             fail: 'Failure',
           }
       const title = name[kind] + (['read', 'edit'].includes(kind) && ext ? ' · ' + ext : '')
-      const label = ['fail', 'pass', 'run'].includes(kind) ? info(row).label : ''
+      const label = ['fail', 'pass', 'run', 'unknown'].includes(kind) ? info(row).label : ''
       return { kind, title, detail: [title, label, stats].filter(Boolean).join('\n\n') }
     })
   }
@@ -445,11 +553,23 @@ const Splice = (() => {
     const patterns = [
       [
         'key',
+        /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----[\s\S]*?(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----|$)/g,
+      ],
+      [
+        'key',
+        /\b(?:AIza[A-Za-z0-9_-]{18,}|npm_[\w-]{12,}|eyJ[\w-]{5,}\.[\w-]{5,}\.[\w-]{5,}|(?:Authorization:\s*)?Basic\s+[A-Za-z0-9+/]{8,}={0,2})/gi,
+      ],
+      [
+        'key',
+        /(?:\b[a-z]\w{0,50}_|--)(?:password|passwd|secret(?:_access_key)?|token|api[_-]?key|access[_-]?token)["']?(?:\s*[:=]\s*|\s+)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s"',;]+)/gi,
+      ],
+      [
+        'key',
         /\b(?:sk-[a-z0-9_-]{8,}|gh[pousr]_[a-z0-9_]{10,}|github_pat_[a-z0-9_]{12,}|AKIA[A-Z0-9]{16}|xox[baprs]-[\w-]{8,}|Bearer\s+[\w.+=/-]{8,})/gi,
       ],
       ['key', /\b(?:api[_-]?key|access[_-]?token|password|secret|token)["']?\s*[:=]\s*["']?[^\s"',;]{4,}/gi],
       ['email', /\b[\w.+-]{1,64}@[\w.-]{1,190}\.[a-z]{2,32}\b/gi],
-      ['home', /(?:[a-z]:[\\/]Users[\\/]|\/(?:Users|home)\/)[^\\/\r\n"']{1,128}/gi],
+      ['home', /(?:[a-z]:[\\/]{1,4}Users[\\/]{1,4}|\/(?:Users|home)\/)[^\\/\r\n"']{1,128}/gi],
     ]
     const hits = []
     const masked = rows.map((row, i) => {

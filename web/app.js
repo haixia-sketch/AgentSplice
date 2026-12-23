@@ -10,6 +10,7 @@ const esc = (v) =>
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
   )
 const glyphs = {
+  unknown: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M9 9a3 3 0 0 1 6 0c0 2-3 2-3 5m0 3v.1',
   open: 'M3 7V5h6l3 3h9v4M3 7v12h16l3-8H6l-3 8',
   down: 'M12 3v12m-5-5 5 5 5-5M3 15v5h18v-5',
   info: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 11v6m0-10v.4',
@@ -44,6 +45,7 @@ const btn = (a, key, label, style = '') =>
   `<button type="button" data-a="${a}" class="${style}" title="${esc(label)}" aria-label="${esc(label)}">${icon(key, style.includes('big') ? 21 : 17)}${style.includes('solo') ? '' : `<span>${esc(label)}</span>`}` +
   '</button>'
 const labels = () => ({
+  unknown: t('Unknown', '结果未知'),
   ask: t('Request', '提问'),
   say: t('Reply', '回复'),
   read: t('Inspect', '检查'),
@@ -54,6 +56,7 @@ const labels = () => ({
   fail: t('Failed', '失败'),
 })
 const kindColor = {
+  unknown: '#efd294',
   ask: '#8fbaff',
   say: '#b2a0ff',
   read: '#68c6d3',
@@ -155,7 +158,7 @@ function render() {
     <div class="tracks"><div class="laneLabels"><span></span>${[t('Dialog', '对话'), t('Files', '文件'), t('Tools', '工具')].map((x, i) => `<span>${icon(['ask', 'edit', 'run'][i], 15)}${x}</span>`).join('')}</div>
     <div class="scrub"><canvas id="lanes" height="140" role="slider" aria-label="${t('Seek timeline', '定位时间线')}" tabindex="0" aria-valuemin="0"></canvas><div id="head"></div></div></div>
   </section>
-  <footer><span>${t('Drop a Codex or Claude Code .jsonl file anywhere.', '可直接拖入 Codex 或 Claude Code 的 .jsonl 文件。')}</span> <button data-a="sample">${t('Load demo', '打开示例')}</button> <span>v0.1.1</span></footer>
+  <footer><span>${t('Drop a Codex or Claude Code .jsonl file anywhere.', '可直接拖入 Codex 或 Claude Code 的 .jsonl 文件。')}</span> <button data-a="sample">${t('Load demo', '打开示例')}</button> <span>v0.1.2</span></footer>
   </main>`
   drawList()
   refresh()
@@ -433,7 +436,9 @@ function share() {
           .slice(0, 10)
           .map((h) => '#' + h.clip + ' ' + h.field + ' · ' + types[h.type] + ' × ' + h.count)
           .join(' / ')
-        box.innerHTML = `<p class="danger">${t('Potential sensitive matches', '疑似隐私内容')} · ${hits.reduce((n, h) => n + h.count, 0)}</p><small>${esc(message)} ${t('Detection may miss private text. Review the payload.', '检测可能漏报，请核对实际导出数据。')}</small>`
+        box.innerHTML = hits.length
+          ? `<p class="danger">${t('Potential sensitive matches', '疑似隐私内容')} · ${hits.reduce((n, h) => n + h.count, 0)}</p><small>${esc(message)} ${t('Detection may miss private text. Review the payload.', '检测可能漏报，请核对实际导出数据。')}</small>`
+          : `<p class="danger">${t('No known patterns matched. Check the text yourself.', '没有匹配到已知格式，仍需自己检查。')}</p>`
         if (hits.length) {
           const maskButton = document.createElement('button')
           maskButton.textContent = t('Mask matches', '遮盖匹配项')

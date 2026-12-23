@@ -9,6 +9,7 @@ function drawFrame(canvas, rows, index, phase, zh) {
     mono = 'Consolas, "Courier New", monospace',
     ui = '"Segoe UI", Arial, "Microsoft YaHei", sans-serif'
   const types = {
+    unknown: [pick('Unknown result', '结果未知'), '#efd294', pick('Check the test output', '请核对测试结果')],
     ask: [pick('User request', '用户提问'), '#92c9fc', pick('A task is submitted', '收到新的任务')],
     say: [pick('Agent message', '助手回复'), '#b9a6ff', pick('The assistant responds', '助手给出回复')],
     read: [pick('Inspection', '读取检查'), '#65d8d7', pick('Inspecting the workspace', '查看工作区内容')],
