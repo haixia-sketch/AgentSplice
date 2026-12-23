@@ -284,6 +284,76 @@ test('explicit failures override a successful shell status, ambiguous pipelines 
     'fail',
   )
 })
+test('reports complete runner summaries, ignoring test names and incidental log prose', () => {
+  const success = [
+    ['npm test', '✓ retries after 3 failures\nTests: 6 passed, 6 total'],
+    ['npm test', '✓ shows 2 errors in the form\n6 passed'],
+    ['npm test', 'console.error Error: 404 not found (expected)\n6 passed, 0 failed'],
+    ['npm test 2>&1 | tail -20', '✓ reports 1 failed upload\nTests: 6 passed, 6 total'],
+    ['pytest -q', 'test_a.py::test_1_failed_login PASSED\n5 passed in 0.1s'],
+    ['pytest -q', '5 passed, 1 xfailed in 0.1s'],
+    ['cargo test', 'test result: ok. 5 passed; 0 failed; 0 ignored'],
+    ['mvn test', 'Tests run: 5, Failures: 0, Errors: 0, Skipped: 0'],
+    ['dotnet test', 'Passed!  - Failed:     0, Passed:     5'],
+    ['npx mocha | tail', '6 passing (10ms)'],
+    ['node --test | tail', 'ℹ pass 6\nℹ fail 0'],
+    ['go test ./... 2>&1 | tail -20', 'ok  \texample/pkg\t0.012s'],
+    ['bundle exec rspec | tail', '6 examples, 0 failures'],
+    ['npm test 2>&1 | tail -20', 'Tests: 6 passed, 6 total'],
+  ]
+  const failure = [
+    ['npx mocha | tail', '5 passing (10ms)\n1 failing'],
+    ['node --test | tail', 'ℹ pass 5\nℹ fail 1'],
+    ['npm test 2>&1 | tail -20', 'Tests: 1 failed, 5 passed, 6 total'],
+    ['go test ./... 2>&1 | tail -20', '--- FAIL: TestA (0.00s)\nFAIL'],
+    ['pytest | tail -5', '1 failed, 5 passed in 0.1s'],
+    ['cargo test | tail', 'test result: FAILED. 5 passed; 1 failed;'],
+    ['bundle exec rspec | tail', '6 examples, 1 failure'],
+    ['python -m unittest 2>&1 | tail', 'FAILED (failures=1)'],
+  ]
+  assert.equal(success.length + failure.length, 22)
+  for (const [expected, samples] of [
+    ['pass', success],
+    ['fail', failure],
+  ]) {
+    for (const [cmd, output] of samples) {
+      const rows = sessionForCommand(cmd, output)
+      assert.equal(rows[2].kind, expected, cmd + ' ' + output)
+      if (expected === 'pass') assert(highlights(rows)[2], cmd)
+    }
+  }
+})
+test('uncertain retries stay in the cut without implying success', () => {
+  const cmd = 'npm test | tail'
+  for (const text of ['✓ 1 failed', '✔ shows 2 errors', '√ 3 failures', 'API: 6 passed messages', '']) {
+    const rows = sessionForCommand(cmd, text)
+    assert.equal(rows[2].kind, 'unknown', text)
+    assert.deepEqual(highlights(rows), [true, true, true, true])
+  }
+  assert.equal(sessionForCommand(cmd, 'FAIL as part of a log\n6 passed')[2].kind, 'pass')
+  assert.equal(sessionForCommand(cmd, '✔ 2 errors\nnot ok 3 - refusal')[2].kind, 'fail')
+  assert.equal(
+    sessionForCommand(cmd, 'Test Files  1 failed | 2 passed (3)\nTests  6 passed (6)')[2].kind,
+    'fail',
+  )
+  assert.equal(sessionForCommand(cmd, '5 passed\n1 failed\n5 passed')[2].kind, 'fail')
+  assert.equal(sessionForCommand(cmd, 'Tests: 0 failed, 4 skipped')[2].kind, 'unknown')
+  assert.equal(sessionForCommand('go test ./... | tail', 'ok \texample/pkg\t(cached)')[2].kind, 'pass')
+  assert.equal(sessionForCommand('pytest | tail', '=== 1 failed, 5 passed in 0.12s ===')[2].kind, 'fail')
+  assert.equal(sessionForCommand('./vendor/bin/phpunit | tail', 'OK (5 tests, 6 assertions)')[2].kind, 'pass')
+  assert.equal(
+    sessionForCommand('./vendor/bin/phpunit | tail', 'Tests: 5, Assertions: 6, Failures: 1.')[2].kind,
+    'fail',
+  )
+})
+test('a long stretch of empty lines preserves evidence on both sides', { timeout: 5000 }, () => {
+  const out = '6 passing (10ms)\n' + '\n'.repeat(200000) + '1 failing'
+  assert.equal(sessionForCommand('npx mocha | tail', out)[2].kind, 'fail')
+  assert.equal(
+    sessionForCommand('go test ./... | tail', 'ok example/a 0.01s\nFAIL example/b 0.02s')[2].kind,
+    'fail',
+  )
+})
 test('common invocation forms retain failure, repair and recovery', () => {
   const cases = [
     'npm test',
@@ -304,6 +374,8 @@ test('common invocation forms retain failure, repair and recovery', () => {
     'make check',
     'deno test',
     'php artisan test',
+    './vendor/bin/phpunit',
+    'php vendor/bin/phpunit',
     'swift test',
     'ctest',
     'node tests/run.cjs',

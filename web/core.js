@@ -120,6 +120,7 @@ const Splice = (() => {
         'Python tests',
       ],
       [/^go test\b/, 'test', 'go test'],
+      [/^(?:php )?(?:(?:\.\/)?vendor\/bin\/)?phpunit\b/, 'test', 'PHPUnit'],
       [/^cargo test\b/, 'test', 'cargo test'],
       [/^dotnet test\b/, 'test', 'dotnet test'],
       [/^(?:make test|mvn test|gradle test|\.\/gradlew test|bundle exec rspec)\b/, 'test', 'Tests'],
@@ -141,17 +142,81 @@ const Splice = (() => {
       }
     return { group: '', cmd, label: '' }
   }
+  // Match complete reporter lines. A case called "shows 2 errors" or an
+  // error message printed during a passing test is not a failure count.
+  function reportLine(line) {
+    if (/^(?:#|ℹ️?)\s+(pass|fail)\s+\d+$/.test(line)) {
+      const [, state, count] = line.split(/\s+/)
+      return Number(count) ? state : 'empty'
+    }
+    if (/^ok\s+\S+\s+(?:\d+(?:\.\d+)?s|\(cached\))$/.test(line)) return 'pass'
+    if (/^fail\s+\S+\s+(?:\d+(?:\.\d+)?s|\[build failed\])$/.test(line)) return 'fail'
+    if (/^ok \(\d+ tests?, \d+ assertions?\)$/.test(line)) return 'pass'
+    if (/^failed \((?:errors|failures)=\d+(?:, (?:errors|failures|skipped)=\d+)*\)$/.test(line)) return 'fail'
+    if (/^test result: (?:ok|failed)\. \d+ passed; \d+ failed(?:;|$)/.test(line))
+      return line.startsWith('test result: failed.') || /; [1-9]\d* failed\b/.test(line) ? 'fail' : 'pass'
+    // Strip known reporter decorations, never arbitrary text after a count.
+    let body = line.replace(/^\[(?:info|error)\]\s*/, '').replace(/^=+\s*/, '')
+    const banner = body.match(/^(passed|failed)!\s*-\s*/)
+    if (banner) body = body.slice(banner[0].length).split(/,\s*duration:/, 1)[0]
+    body = body
+      .replace(
+        /^(?:test files|test suites|tests)(?:\s*:)?\s+(?=\d+ (?:passed|failed|skipped|total|pending|errors?))/,
+        '',
+      )
+      .replace(/=+$/, '')
+      .trimEnd()
+      .replace(/\s+in \d+(?:\.\d+)?s$/, '')
+      .replace(/\s+\(\d+(?:\.\d+)?(?:ms|s|m)?\)$/, '')
+      .replace(/\.$/, '')
+    const fields = body.split(/[,|]/)
+    let failed = banner?.[1] === 'failed',
+      passed = false,
+      run = 0,
+      ignored = 0
+    for (const field of fields) {
+      const token = field.trim()
+      const direct = token.match(
+        /^(\d+)\s+(?:tests?\s+)?(passed|passing|failed|failing|failures?|errors?|examples?|skipped|ignored|pending|todo|total|xfailed|xpassed|deselected|warnings?)$/,
+      )
+      const pair =
+        !direct &&
+        token.match(
+          /^(tests run|tests|assertions|passed|failed|failures?|errors?|skipped|total)\s*[:=]\s*(\d+)$/,
+        )
+      if (!direct && !pair) return ''
+      const key = direct ? direct[2] : pair[1]
+      const value = Number(direct ? direct[1] : pair[2])
+      if (!value) continue
+      if (/^(?:fail|error)/.test(key)) failed = true
+      if (key.startsWith('pass')) passed = true
+      if (key === 'tests run' || key.startsWith('example')) run = value
+      if (key === 'skipped' || key === 'pending' || key === 'ignored') ignored += value
+    }
+    return failed ? 'fail' : passed || run > ignored ? 'pass' : 'empty'
+  }
   function testEvidence(raw) {
-    const s = clean(raw)
-    const failed =
-      /\b[1-9]\d*\s+(?:tests?\s+)?(?:failed|failures?|errors?)\b|\b(?:failed|failures?|errors?)\s*[:=]\s*[1-9]\d*\b|^\s*(?:FAIL(?:ED)?(?:\s|\t|$)|not ok \d+|# fail [1-9]\d*\b)|\bFAILED\s*\(\s*(?:failures|errors)=[1-9]\d*/im.test(
-        s,
-      )
-    const passed =
-      /\b[1-9]\d*\s+(?:tests?\s+)?passed\b|^\s*(?:PASS(?:\s|$)|OK\s*$|# pass [1-9]\d*\b)|\btest result:\s*ok\b|\b(?:tests?\s+)?passed\s*[:=]\s*[1-9]\d*\b/im.test(
-        s,
-      )
-    return { failed, passed }
+    const text = clean(raw.replace(/\r/g, '\n'))
+    let summary = false,
+      passed = false,
+      failMarker = false,
+      passMarker = false
+    // Walk lines once without a multiline whitespace search or an array
+    // containing every blank line. Skip oversized, non-summary content.
+    for (let start = 0; start < text.length;) {
+      const nl = text.indexOf('\n', start)
+      const end = nl < 0 ? text.length : nl
+      const line = end - start <= 2048 ? text.slice(start, end).trim().toLowerCase() : ''
+      start = end + 1
+      if (!line || /^[✓✔√]/.test(line)) continue
+      const report = reportLine(line)
+      if (report === 'fail') return { failed: true, passed: false }
+      if (report) summary = true
+      if (report === 'pass') passed = true
+      if (/^(?:--- fail:|fail(?:ed)?(?:\s|$)|not ok \d+\b|failures!$)/.test(line)) failMarker = true
+      if (/^(?:pass(?:\s|$)|ok$)/.test(line)) passMarker = true
+    }
+    return summary ? { failed: false, passed } : { failed: failMarker, passed: !failMarker && passMarker }
   }
   function info(row) {
     if (row.command) return commandInfo(row.command)
@@ -475,21 +540,17 @@ const Splice = (() => {
     const keepArc = (f) => {
       if (f === undefined) return
       keep(f)
-      const same = rows.findIndex(
-        (r, i) =>
-          i > f &&
-          (r.succeeded || r.kind === 'pass') &&
-          meta[i].cmd &&
-          meta[i].cmd.length <= 4096 &&
-          meta[i].cmd === meta[f].cmd,
-      )
+      const matches = (i) => i > f && meta[i].cmd && meta[i].cmd.length <= 4096 && meta[i].cmd === meta[f].cmd
+      const same = rows.findIndex((r, i) => (r.succeeded || r.kind === 'pass') && matches(i))
+      const retry = rows.findIndex((r, i) => r.kind === 'unknown' && matches(i))
       const related = passes.find((i) => i > f && meta[i].group && meta[i].group === meta[f].group)
       const end =
-        (same >= 0 ? same : undefined) ??
+        (same >= 0 ? same : retry >= 0 ? retry : undefined) ??
         related ??
         (!meta[f].group ? passes.find((i) => i > f && meta[i].group === 'test') : undefined)
       keep(end)
       keep(edits.findLast((i) => i > f && i < (end ?? rows.length)))
+      keep(retry)
       keep(edits.findLast((i) => i < f))
     }
     keepArc(failures.at(-1))
