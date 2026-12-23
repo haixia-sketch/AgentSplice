@@ -570,10 +570,6 @@ const Splice = (() => {
   }
   function summary(rows, selected, zh = false) {
     const chosen = rows.filter((_, i) => selected[i])
-    const count = (k) => chosen.filter((x) => x.kind === k).length
-    const stats = zh
-      ? `通过 ${count('pass')} · 失败 ${count('fail')}`
-      : `${count('pass')} passed · ${count('fail')} failed`
     return chosen.map((row) => {
       const kind = kinds.includes(row.kind) ? row.kind : 'tool'
       const ext = clean(row.path)
@@ -606,7 +602,7 @@ const Splice = (() => {
           }
       const title = name[kind] + (['read', 'edit'].includes(kind) && ext ? ' · ' + ext : '')
       const label = ['fail', 'pass', 'run', 'unknown'].includes(kind) ? info(row).label : ''
-      return { kind, title, detail: [title, label, stats].filter(Boolean).join('\n\n') }
+      return { kind, title, detail: [title, label].filter(Boolean).join('\n\n') }
     })
   }
   // Best effort only. Report categories and positions, never matched values.

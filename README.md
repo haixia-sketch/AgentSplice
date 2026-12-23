@@ -8,7 +8,7 @@ Keep the failing test, the patch and the passing run. Auto highlights picks at m
 
 ![Select a failure, trim the session and inspect export choices in AgentSplice](docs/walkthrough.gif)
 
-The demo shows a fictional debugging session. The rich export in this recording uses public sample text.
+The demo uses a fictional debugging session. Compare the technical summary with the default event list before saving.
 
 ## Try it in 30 seconds
 
@@ -23,7 +23,7 @@ A log stays in the tab. The editor and the exported viewer use browser APIs, wit
 | Export mode | Event data in the file |
 | --- | --- |
 | **Event types only** (default) | A sequence of labels such as request, edit, failure or pass. No messages, paths, original dates or captions. |
-| **Technical summary** | Fixed command labels, common file extensions and counts. Command arguments and filenames are omitted. |
+| **Technical summary** | Each clip shows its event type and, when recognized, a command label or file extension. Command arguments and filenames are omitted. |
 | **My captions** | Event types plus your own summaries. Add them through the expand button beside the preview. |
 | **Include source text** | The selected titles, details and paths. These may contain private messages, credentials and code. |
 

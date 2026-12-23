@@ -2,7 +2,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const path = require('node:path')
 const fs = require('node:fs')
-const { decode, cut, highlights, clock, maxRecords, maxClips } = require('../web/core.js')
+const { decode, cut, highlights, summary, clock, maxRecords, maxClips } = require('../web/core.js')
 const { replayHTML } = require('../web/stage.js')
 const sample = require('../web/sample.js')
 const example = (name) => fs.readFileSync(path.join(__dirname, '../examples', name + '.jsonl'), 'utf8')
@@ -174,14 +174,58 @@ test('technical summary and optional masking omit sample private markers', () =>
     { kind: 'run', title: 'private-name --secret' },
   ]
   const chosen = [true, true, true]
-  const result = JSON.stringify(require('../web/core.js').summary(rows, chosen))
-  assert(result.includes('npm test') && result.includes('.ts') && result.includes('1 failed'))
+  const result = JSON.stringify(summary(rows, chosen))
+  assert(result.includes('npm test') && result.includes('.ts') && result.includes('Failure'))
   assert(!/private-name|example.org|sk-|sample\.ts/.test(result))
   const { masked, hits } = require('../web/core.js').audit(cut(rows, chosen, true))
   assert.deepEqual(new Set(hits.map((x) => x.type)), new Set(['key', 'email', 'home']))
   assert(!/sk-|example.org|Users|\/home\/|token=/.test(JSON.stringify(masked)))
   assert(rows[0].detail.includes('sk-'))
   assert(!JSON.stringify(hits).includes('private-name'))
+})
+
+test('technical summary describes each clip independently of other passes and failures', () => {
+  for (const zh of [false, true]) {
+    const { clips } = decode(JSON.stringify(sample(zh)))
+    const reel = summary(clips, highlights(clips), zh)
+    const success = zh ? '检查通过' : 'Check passed'
+    const failure = zh ? '操作失败' : 'Failure'
+    assert.deepEqual(
+      reel.map((row) => row.detail),
+      [
+        zh ? '提出任务' : 'Request',
+        zh ? '编辑文件 · .ts' : 'Edit file · .ts',
+        failure + '\n\nnpm test',
+        zh ? '编辑文件 · .ts' : 'Edit file · .ts',
+        success + '\n\nnpm test',
+        success + '\n\nBuild',
+        zh ? '助手回复' : 'Agent reply',
+      ],
+    )
+    const rows = [
+      sessionForCommand('npm test', 'Tests 120 passed (120)')[2],
+      sessionForCommand('pytest', '3 failed, 40 passed', 1)[2],
+      sessionForCommand('pytest', '43 passed')[2],
+      { kind: 'read', path: 'private/file.py' },
+    ]
+    const mixed = summary(
+      rows,
+      rows.map(() => true),
+      zh,
+    )
+    assert.deepEqual(
+      mixed.map((row) => row.detail),
+      [
+        success + '\n\nnpm test',
+        failure + '\n\nPython tests',
+        success + '\n\nPython tests',
+        zh ? '检查文件 · .py' : 'Inspect file · .py',
+      ],
+    )
+    for (const [i, row] of rows.entries()) {
+      assert.deepEqual(summary([row], [true], zh), [mixed[i]])
+    }
+  }
 })
 
 test('default export is an allowlist, including after a reveal or future field additions', () => {
@@ -266,11 +310,7 @@ test('explicit failures override a successful shell status, ambiguous pipelines 
     ]) {
       const clips = sessionForCommand(cmd, output)
       assert.equal(clips[2].kind, 'fail', cmd + ' ' + output)
-      assert(
-        !JSON.stringify(require('../web/core.js').summary(clips, [false, false, true, false])).includes(
-          'Check passed',
-        ),
-      )
+      assert(!JSON.stringify(summary(clips, [false, false, true, false])).includes('Check passed'))
     }
     assert.equal(sessionForCommand(cmd, 'finished')[2].kind, 'unknown', cmd)
     assert.equal(sessionForCommand(cmd, 'Tests: 0 failed, 5 passed')[2].kind, 'pass')
