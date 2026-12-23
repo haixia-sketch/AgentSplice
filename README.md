@@ -1,6 +1,8 @@
 # AgentSplice
 
-**Show the failing test, the fix and the green run in one short replay.**
+**Turn a long coding session into a short clip for your pull request.**
+
+Keep the failing test, the patch and the passing run. Auto highlights picks at most 12 clips, or up to 36 seconds at the default speed.
 
 [**Open the editor**](https://haixia-sketch.github.io/AgentSplice/) · [Download the offline editor](https://github.com/haixia-sketch/AgentSplice/releases/latest/download/AgentSplice.html) · [Download a playable example](https://github.com/haixia-sketch/AgentSplice/releases/latest/download/AgentSplice-example.html) · [简体中文](README.zh-CN.md)
 
@@ -21,10 +23,13 @@ A log stays in the tab. The editor and the exported viewer use browser APIs, wit
 | Export mode | Event data in the file |
 | --- | --- |
 | **Event types only** (default) | A sequence of labels such as request, edit, failure or pass. No messages, paths, original dates or captions. |
+| **Technical summary** | Fixed command labels, common file extensions and counts. Command arguments and filenames are omitted. |
 | **My captions** | Event types plus your own summaries. Add them through the expand button beside the preview. |
 | **Include source text** | The selected titles, details and paths. These may contain private messages, credentials and code. |
 
 The eye and lock control only the local preview. **Inspect exact event data** shows the selected payload before export. The saved HTML contains the full payload even where the canvas abbreviates long lines. Review it before sharing. The order and number of events can themselves be sensitive.
+
+For text and captions, an optional local check flags some key patterns, email addresses and home folders. **Mask matches** changes this export only. It can miss sensitive information, including custom tokens, project names and other parts of paths. Inspect the payload even when it reports zero matches.
 
 ## Import a session
 
@@ -48,6 +53,8 @@ Import works on a best-effort basis. Unknown records, hidden reasoning and unsup
 WebM requires canvas recording and MediaRecorder support. Keep the tab visible and the cut under or at three minutes. Use HTML for longer sessions or unsupported browsers. Test on your target browser before presenting.
 
 ## Develop
+
+The parser recognizes a subset of session records. Its exclusions include [Codex instruction headers](https://github.com/openai/codex/issues/29535), [Claude Code sidechains and summaries](https://github.com/anthropics/claude-code/issues/16944) and [common runtime wrappers](https://github.com/Ann-Diana/codex-claude-code-chat-exporter/blob/main/docs/claude-code-source.md). A successful shell command only becomes a pass when it resembles a supported test, build or check. Highlight selection prefers the same command after a failure, then a related check. Long output keeps the beginning, a matching error line when available and the end.
 
 Open `web/index.html` directly. Run the following with Node 22+ to test the parser and build one portable file. No dependencies to install.
 
