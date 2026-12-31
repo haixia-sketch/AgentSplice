@@ -484,3 +484,94 @@ test('sample and auto cuts keep failures, edits and recovery in source order', (
     )
   }
 })
+
+const { timeline } = require('../web/core.js')
+test('PR Markdown defaults to selected event types even after adding captions or revealing the log', () => {
+  const secret = 'fictional-secret-42'
+  const rows = [
+    { kind: 'ask', title: secret, detail: secret, path: secret, caption: secret, offset: 40050 },
+    { kind: 'pass', command: 'npm test ' + secret, future: secret },
+    { kind: 'fail', detail: 'never include this' },
+    { kind: 'pass', command: 'go test ' + secret },
+    { kind: secret, detail: secret },
+  ]
+  const flags = [true, true, false, true, true]
+  const initial = structuredClone(rows)
+  const basic = timeline(rows, flags)
+  assert.equal(
+    basic.markdown,
+    [
+      '### Coding session · 4 clips',
+      '',
+      '| Step | Event |',
+      '| --- | --- |',
+      '| 1 | Request |',
+      '| 2–3 | Check passed |',
+      '| 4 | Tool call |',
+      '',
+    ].join('\n'),
+  )
+  const expanded = timeline(rows, flags, { technical: true })
+  assert.equal(expanded.lines.length, 4)
+  assert.match(expanded.markdown, /npm test/)
+  assert.match(expanded.markdown, /go test/)
+  for (const result of [basic, expanded]) {
+    assert.doesNotMatch(JSON.stringify(result), /fictional-secret|40050|never include this|Failure/)
+  }
+  assert.deepEqual(rows, initial)
+})
+
+test('technical PR timeline follows the cut, with only fixed labels in both languages', () => {
+  for (const zh of [false, true]) {
+    const { clips } = decode(JSON.stringify(sample(zh)))
+    const { markdown, lines } = timeline(clips, highlights(clips), { technical: true, zh })
+    assert.deepEqual(lines.map((x) => x.kind), ['ask', 'edit', 'fail', 'edit', 'pass', 'pass', 'say'])
+    assert.deepEqual(lines.map((x) => x.tag), ['', '.ts', 'npm test', '.ts', 'npm test', 'Build', ''])
+    assert.match(markdown, zh ? /编程会话 · 7 个片段/ : /Coding session · 7 clips/)
+    assert.match(markdown, zh ? /操作失败/ : /Failure/)
+    assert.doesNotMatch(markdown, /player|frames|test\.ts|6 passed|画面|src\/|\/home\//i)
+    const pipeline = sessionForCommand('npm test -- private-name | tail', 'inconclusive')
+    const result = timeline(pipeline, [false, false, true, false], { technical: true, zh })
+    assert.equal(result.lines[0].kind, 'unknown')
+    assert.match(result.markdown, zh ? /结果未知/ : /Result unknown/)
+    assert.doesNotMatch(result.markdown, /passed|通过|private-name/i)
+  }
+})
+
+test('PR captions mask matches before grouping and cannot introduce markup, links, pings or extra cells', () => {
+  const unsafe = 'a@example.org\n| [x](https://bad) `code` <img src=x> @dev #7 &amp; \u202e'
+  const rows = [
+    { kind: 'edit', caption: unsafe, detail: 'do-not-share' },
+    { kind: 'edit', caption: 'Different caption' },
+    { kind: 'edit', caption: 'token=do-not-share' },
+    { kind: 'edit', caption: 'secret=do-not-share' },
+    { kind: 'edit', caption: 'omitted@example.com' },
+  ]
+  const flags = [true, true, true, true, false]
+  const result = timeline(rows, flags, { captions: true })
+  const { markdown, lines } = result
+  assert.equal(result.matches, 3)
+  assert.equal(lines.length, 3)
+  assert.equal(lines[2].step, '3–4')
+  assert.equal(lines[2].caption, '[redacted]')
+  assert.match(lines[0].caption, /<img src=x>/)
+  assert.doesNotMatch(JSON.stringify(result), /do-not-share|example\.org|omitted|\u202e/)
+  assert.doesNotMatch(markdown, /[`@<>\[\]]|#7 |https:|&amp;/)
+  assert.equal(markdown.trimEnd().split('\n').length, 7)
+  for (const line of markdown.trimEnd().split('\n').slice(2)) {
+    assert.equal(line.split('|').length, 5)
+  }
+  assert.equal(rows[0].caption, unsafe)
+  assert.doesNotMatch(timeline(rows, flags).markdown, /redacted|Different/)
+})
+
+test('PR timeline preserves every selected step, including very long sessions', () => {
+  const rows = Array.from({ length: maxClips }, (_, i) => ({ kind: i % 2 ? 'pass' : 'fail' }))
+  const flags = rows.map(() => true)
+  const long = timeline(rows, flags)
+  assert.equal(long.lines.length, maxClips)
+  assert.match(long.markdown, /\| 5000 \| Check passed \|\n$/)
+  const once = timeline(rows, [true])
+  assert.match(once.markdown, /1 clip\n/)
+  assert.throws(() => timeline(rows, []), /empty/)
+})

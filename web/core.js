@@ -568,41 +568,51 @@ const Splice = (() => {
     }
     return rows.map((_, i) => selected.has(i))
   }
+  const eventNames = (zh) =>
+    zh
+      ? {
+          ask: '提出任务',
+          say: '助手回复',
+          read: '检查文件',
+          edit: '编辑文件',
+          tool: '工具调用',
+          run: '运行命令',
+          unknown: '结果未知',
+          pass: '检查通过',
+          fail: '操作失败',
+        }
+      : {
+          ask: 'Request',
+          say: 'Agent reply',
+          read: 'Inspect file',
+          edit: 'Edit file',
+          tool: 'Tool call',
+          run: 'Command',
+          unknown: 'Result unknown',
+          pass: 'Check passed',
+          fail: 'Failure',
+        }
+  // Only allowlisted labels may reach either technical export.
+  function technicalTag(row) {
+    if (['read', 'edit'].includes(row.kind))
+      return (
+        clean(row.path)
+          .toLowerCase()
+          .match(
+            /\.(?:js|ts|jsx|tsx|css|html|json|toml|xml|yaml|yml|py|go|rs|java|cs|cpp|cc|h|rb|sql|md|sh|ps1|vue|svelte|swift|kt|dart)$/,
+          )?.[0] || ''
+      )
+    return ['fail', 'pass', 'run', 'unknown'].includes(row.kind) ? info(row).label : ''
+  }
   function summary(rows, selected, zh = false) {
     const chosen = rows.filter((_, i) => selected[i])
+    const names = eventNames(zh)
     return chosen.map((row) => {
       const kind = kinds.includes(row.kind) ? row.kind : 'tool'
-      const ext = clean(row.path)
-        .toLowerCase()
-        .match(
-          /\.(?:js|ts|jsx|tsx|css|html|json|toml|xml|yaml|yml|py|go|rs|java|cs|cpp|cc|h|rb|sql|md|sh|ps1|vue|svelte|swift|kt|dart)$/,
-        )?.[0]
-      const name = zh
-        ? {
-            ask: '提出任务',
-            say: '助手回复',
-            read: '检查文件',
-            edit: '编辑文件',
-            tool: '工具调用',
-            run: '运行命令',
-            unknown: '结果未知',
-            pass: '检查通过',
-            fail: '操作失败',
-          }
-        : {
-            ask: 'Request',
-            say: 'Agent reply',
-            read: 'Inspect file',
-            edit: 'Edit file',
-            tool: 'Tool call',
-            run: 'Command',
-            unknown: 'Result unknown',
-            pass: 'Check passed',
-            fail: 'Failure',
-          }
-      const title = name[kind] + (['read', 'edit'].includes(kind) && ext ? ' · ' + ext : '')
-      const label = ['fail', 'pass', 'run', 'unknown'].includes(kind) ? info(row).label : ''
-      return { kind, title, detail: [title, label].filter(Boolean).join('\n\n') }
+      const tag = technicalTag(row)
+      const file = kind === 'read' || kind === 'edit'
+      const title = names[kind] + (file && tag ? ' · ' + tag : '')
+      return { kind, title, detail: !file && tag ? title + '\n\n' + tag : title }
     })
   }
   // Best effort only. Report categories and positions, never matched values.
@@ -656,6 +666,52 @@ const Splice = (() => {
       return [{ kind, title: short(row.title, 160), detail: short(row.detail), path: short(row.path, 300) }]
     })
   }
+  // Keep captions inside one GFM table cell. Encode ASCII punctuation so
+  // Markdown, raw HTML, @mentions and issue references stay literal.
+  const literalCell = (value) =>
+    value.replace(/[!-/:-@[-`{-~]/g, (char) => '&#' + char.charCodeAt(0) + ';')
+
+  function timeline(rows, selected, { technical = false, captions = false, zh = false } = {}) {
+    const chosen = rows.filter((_, i) => selected[i])
+    if (!chosen.length) throw Error('empty')
+    const names = eventNames(zh)
+    const count = chosen.length
+    const heading = zh ? '编程会话 · ' + count + ' 个片段' : 'Coding session · ' + count + (count === 1 ? ' clip' : ' clips')
+    const headers = zh ? ['步骤', '事件'] : ['Step', 'Event']
+    if (technical) headers.push(zh ? '技术标签' : 'Label')
+    if (captions) headers.push(zh ? '字幕' : 'Caption')
+    // Captions are written in the editor. Never fall back to a log title.
+    const checked = captions
+      ? audit(chosen.map((row) => ({ title: short(row.caption, 160).replace(/\s+/g, ' ') })))
+      : null
+    const matches = checked?.hits.reduce((sum, h) => sum + h.count, 0) || 0
+    const lines = []
+    let start = 0
+    chosen.forEach((row, i) => {
+      const kind = kinds.includes(row.kind) ? row.kind : 'tool'
+      const tag = technical ? technicalTag(row) : ''
+      const caption = checked?.masked[i].title || ''
+      const prev = lines.at(-1)
+      // Collapse only adjacent, visibly identical rows. The step range is
+      // relative to the selected cut, so excluded events leave no gaps.
+      if (prev && prev.kind === kind && prev.tag === tag && prev.caption === caption) {
+        prev.step = start + '–' + (i + 1)
+      } else {
+        start = i + 1
+        lines.push({ step: String(start), kind, label: names[kind], tag, caption })
+      }
+    })
+    const row = (cells) => '| ' + cells.join(' | ') + ' |'
+    const table = [row(headers), row(headers.map(() => '---'))]
+    for (const line of lines) {
+      const cells = [line.step, line.label]
+      if (technical) cells.push(line.tag ? '`' + line.tag + '`' : '')
+      if (captions) cells.push(literalCell(line.caption))
+      table.push(row(cells))
+    }
+    const markdown = '### ' + heading + '\n\n' + table.join('\n') + '\n'
+    return { heading, headers, lines, matches, markdown }
+  }
   function clock(ms) {
     if (ms === null || !Number.isFinite(ms)) return '—'
     const s = Math.max(0, Math.floor(ms / 1000)),
@@ -664,6 +720,6 @@ const Splice = (() => {
       (s >= 3600 ? pad(Math.floor(s / 3600)) + ':' : '') + pad(Math.floor(s / 60) % 60) + ':' + pad(s % 60)
     )
   }
-  return { decode, cut, highlights, summary, audit, clock, kinds, maxClips, maxRecords, maxBytes }
+  return { decode, cut, highlights, summary, timeline, audit, clock, kinds, maxClips, maxRecords, maxBytes }
 })()
 if (typeof module !== 'undefined') module.exports = Splice

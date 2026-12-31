@@ -37,6 +37,8 @@ const glyphs = {
   reset: 'M4 12a8 8 0 1 1 1 4M4 5v7h7',
   film: 'M3 4h18v16H3zM7 4v16M17 4v16M3 9h4m10 0h4M3 15h4m10 0h4',
   source: 'M8 6l-6 6 6 6M16 6l6 6-6 6M14 3l-4 18',
+  pull: 'M6 8a2.5 2.5 0 1 1 0-5 2.5 2.5 0 1 1 0 5M6 8v8m0 5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 1 1 0 5M18 21a2.5 2.5 0 1 1 0-5 2.5 2.5 0 1 1 0 5M18 16V9a3 3 0 0 0-3-3h-3m3-3-3 3 3 3',
+  copy: 'M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M16 5V3H3v13h1',
   bookmark: 'M6 3h12v18l-6-4-6 4z',
 }
 const icon = (key, size = 17) =>
@@ -131,7 +133,7 @@ function render() {
   <div class="logo"><svg width="34" height="34" viewBox="0 0 40 40"><rect width="40" height="40" rx="10" fill="#c0f982"/><path fill="#132112" d="M7 29 16 10h5l-9 19zm9 0 9-19 10 10z"/></svg>AgentSplice</div>
   <div class="tools">${btn('help', 'info', t('Help & samples', '帮助与示例'), 'solo')}<button data-a="language" class="tiny">${t('中文', 'EN')}</button>
   <a class="repo" href="https://github.com/haixia-sketch/AgentSplice" target="_blank" rel="noreferrer">GitHub ↗</a>
-  ${btn('open', 'open', t('Import log', '导入日志'), 'outline')}${btn('export', 'down', t('Export reel', '导出回放'), 'primary')}</div></div></header>
+  ${btn('open', 'open', t('Import log', '导入日志'), 'outline')}${btn('pr', 'pull', t('PR timeline', 'PR 时间线'), 'accent')}${btn('export', 'down', t('Export reel', '导出回放'), 'primary')}</div></div></header>
   <main>
   <section class="heading"><div><div class="intro"><h1>${title}</h1><span class="tag">${demo ? t('Demo session', '示例会话') : esc(session.provider)}</span></div>
   <div class="subline"><span>${icon('clock', 14)} ${elapsed ? Splice.clock(elapsed) : '—'} ${t('source', '原始时长')}</span><span>${r.length} ${t('events', '个事件')}</span><span>${r.filter((x) => x.kind === 'edit').length} ${t('edits', '次编辑')}</span><button data-a="failure" ${errors ? '' : 'disabled'}>${icon('fail', 14)}${errors} ${t(errors === 1 ? 'failure' : 'failures', '次失败')}</button></div></div>
@@ -158,7 +160,7 @@ function render() {
     <div class="tracks"><div class="laneLabels"><span></span>${[t('Dialog', '对话'), t('Files', '文件'), t('Tools', '工具')].map((x, i) => `<span>${icon(['ask', 'edit', 'run'][i], 15)}${x}</span>`).join('')}</div>
     <div class="scrub"><canvas id="lanes" height="140" role="slider" aria-label="${t('Seek timeline', '定位时间线')}" tabindex="0" aria-valuemin="0"></canvas><div id="head"></div></div></div>
   </section>
-  <footer><span>${t('Drop a Codex or Claude Code .jsonl file anywhere.', '可直接拖入 Codex 或 Claude Code 的 .jsonl 文件。')}</span> <button data-a="sample">${t('Load demo', '打开示例')}</button> <span>v0.1.4</span></footer>
+  <footer><span>${t('Drop a Codex or Claude Code .jsonl file anywhere.', '可直接拖入 Codex 或 Claude Code 的 .jsonl 文件。')}</span> <button data-a="sample">${t('Load demo', '打开示例')}</button> <span>v0.2.0</span></footer>
   </main>`
   drawList()
   refresh()
@@ -365,7 +367,8 @@ function help() {
  <h3>${t('2. Find the turning point', '2. 找到关键转折')}</h3>
  <p>${t('Jump to failures. Use Auto highlights, then check or uncheck events. Clicking an excluded row adds it back. Use the eye to reveal content in this tab. Open details to write a shareable caption.', '跳转到失败步骤，自动精选后手动勾选。点击已排除的事件会重新选入。眼睛按钮只控制本地预览。可在详情中自行撰写分享字幕。')}</p>
  <h3>${t('3. Review the export', '3. 检查导出内容')}</h3>
- <p>${t('The default shares only event types and order. Rich exports can contain private text, secrets and paths, even if the canvas shortens them. Check the export data first. Commands never run. Tool status and highlight picks are estimates.', '默认只导出事件类型和顺序。含原文的导出可能带有密钥和路径，即使预览中被截断也会完整包含所选字段。请先检查导出数据。程序不会执行命令，执行状态和精选结果仅供参考。')}</p>`,
+ <p>${t('The default shares only event types and order. Rich exports can contain private text, secrets and paths, even if the canvas shortens them. Check the export data first. Commands never run. Tool status and highlight picks are estimates.', '默认只导出事件类型和顺序。含原文的导出可能带有密钥和路径，即使预览中被截断也会完整包含所选字段。请先检查导出数据。程序不会执行命令，执行状态和精选结果仅供参考。')}</p>
+ <p>${t('Use PR timeline to copy a Markdown table of your selected clips. It always leaves out the source transcript.', '点 PR 时间线可复制所选片段的 Markdown 表格。表格始终省去会话原文。')}</p>`,
     btn('sample', 'play', t('Load demo', '打开示例'), 'outline') +
       btn('open', 'open', t('Import log', '导入日志'), 'primary'),
   )
@@ -379,9 +382,116 @@ function focusClip() {
   popup(
     labels()[row.kind] + ' · ' + pad(active + 1),
     `${mask ? `<p>${t('Source text is hidden in the preview.', '预览已隐藏原文。')}</p>${btn('reveal', 'eye', t('Show source here', '在这里查看原文'), 'outline')}` : `<h3>${esc(row.title)}</h3><pre>${esc([row.path, row.detail].filter(Boolean).join('\n\n'))}</pre>`}
- <label class="caption">${t('My caption', '自定义字幕')}<textarea id="caption" rows="3" maxlength="160" placeholder="${t('Write a safe summary in your own words.', '写一条适合分享的简短说明。')}">${esc(row.caption)}</textarea></label><p>${t('Only included in Captions mode. Original text stays out of that export.', '仅在字幕模式中导出。此模式不会包含日志原文。')}</p>`,
+ <label class="caption">${t('My caption', '自定义字幕')}<textarea id="caption" rows="3" maxlength="160" placeholder="${t('Write a safe summary in your own words.', '写一条适合分享的简短说明。')}">${esc(row.caption)}</textarea></label><p>${t('Choose My captions to include these notes in a replay or PR timeline.', '导出回放或 PR 时间线时，勾选“我的字幕”即可包含这些说明。')}</p>`,
     btn('saveCaption', 'pass', t('Save caption', '保存字幕'), 'primary'),
   )
+}
+function prTimeline() {
+  const hasNotes = indices.some((i) => session.clips[i].caption)
+  popup(
+    t('PR timeline', 'PR 时间线'),
+    `<div id="pr">
+    <p class="prInfo">${icon('lock', 15)}${t('Selected clips only. The transcript stays local.', '仅包含已选片段。日志原文留在本机。')}</p>
+    <div class="prOptions">
+      <label><input type="checkbox" id="prTech"><span>${t('Technical labels', '技术标签')}</span></label>
+      <label><input type="checkbox" id="prNotes" ${hasNotes ? '' : 'disabled'}><span>${t('My captions', '我的字幕')}</span></label>
+    </div>
+    <small>${t('Labels show recognized commands and file extensions.', '技术标签仅显示识别出的命令类别和文件扩展名。')}
+      ${hasNotes ? '' : t('Add captions in clip details.', '可在片段详情里添加字幕。')}</small>
+    <div class="prBar">
+      <div class="prTabs" role="group" aria-label="${t('Timeline view', '时间线视图')}">
+        <button type="button" id="prPreview" aria-pressed="true">${t('Preview', '预览')}</button>
+        <button type="button" id="prSource" aria-pressed="false">Markdown</button>
+      </div>
+      <small id="prSize"></small>
+    </div>
+    <div id="prTable" tabindex="0" role="region" aria-label="${t('Timeline preview', '时间线预览')}"></div>
+    <textarea id="prRaw" aria-label="Markdown" readonly spellcheck="false" hidden></textarea>
+    <p id="prAdvice"></p><small class="danger" id="prWarning" hidden></small>
+    <label class="prConfirm" hidden><input type="checkbox" id="prConsent">${t('I reviewed this timeline and can share it.', '我已核对这份时间线，确认可以分享。')}</label>
+    </div>`,
+    '<div role="status" id="prStatus"></div>' +
+      btn('saveMd', 'down', t('Save .md', '保存 .md'), 'outline') +
+      btn('copyMd', 'copy', t('Copy Markdown', '复制 Markdown'), 'primary'),
+  )
+  const tech = $('#prTech'),
+    notes = $('#prNotes'),
+    consent = $('#prConsent'),
+    table = $('#prTable'),
+    raw = $('#prRaw'),
+    status = $('#prStatus'),
+    save = $('[data-a=saveMd]'),
+    copy = $('[data-a=copyMd]')
+  let result
+  const needsReview = () => tech.checked || notes.checked
+  const allow = () => {
+    save.disabled = copy.disabled = needsReview() && !consent.checked
+  }
+  const view = (source) => {
+    table.hidden = source
+    raw.hidden = !source
+    $('#prPreview').setAttribute('aria-pressed', String(!source))
+    $('#prSource').setAttribute('aria-pressed', String(source))
+  }
+  const update = () => {
+    consent.checked = false
+    status.textContent = ''
+    $('.prConfirm').hidden = !needsReview()
+    allow()
+    result = Splice.timeline(session.clips, selected, {
+      zh,
+      technical: tech.checked,
+      captions: notes.checked,
+    })
+    const { heading, headers, lines, markdown, matches } = result
+    raw.value = markdown
+    raw.scrollTop = 0
+    table.innerHTML = `<h3>${esc(heading)}</h3>
+    <table><thead><tr>${headers.map((h) => `<th scope="col">${esc(h)}</th>`).join('')}</tr></thead>
+    <tbody>${lines.map((r) => `<tr>
+      <td>${esc(r.step)}</td><td class="${r.kind}">${icon(r.kind, 14)}${esc(r.label)}</td>
+      ${tech.checked ? `<td>${r.tag ? `<code>${esc(r.tag)}</code>` : ''}</td>` : ''}
+      ${notes.checked ? `<td>${esc(r.caption)}</td>` : ''}
+      </tr>`).join('')}</tbody></table>`
+    table.scrollTop = 0
+    $('#prSize').textContent = lines.length + t(lines.length === 1 ? ' row' : ' rows', ' 行')
+    $('#prAdvice').textContent = [
+      lines.length > 50 ? t('Try Auto highlights for a shorter table.', '表格较长，可用自动精选缩短。') : '',
+      lines.length < indices.length ? t('Ranges group adjacent matching clips.', '连续相同的片段合并显示为步骤范围。') : '',
+      t('Check inferred results before posting.', '发布前请核对推断的执行结果。'),
+    ].filter(Boolean).join(' ')
+    $('#prWarning').hidden = !notes.checked
+    $('#prWarning').textContent = t(
+      `${matches} potential sensitive matches masked. Check captions for missed details.`,
+      `已遮盖 ${matches} 处疑似隐私内容，字幕仍可能漏检。`,
+    )
+  }
+  tech.onchange = notes.onchange = update
+  consent.onchange = () => {
+    status.textContent = ''
+    allow()
+  }
+  $('#prPreview').onclick = () => view(false)
+  $('#prSource').onclick = () => view(true)
+  save.onclick = () => {
+    if (needsReview() && !consent.checked) return
+    download(new Blob([result.markdown], { type: 'text/markdown;charset=utf-8' }), 'AgentSplice-timeline.md')
+  }
+  copy.onclick = async () => {
+    if (needsReview() && !consent.checked) return
+    const snapshot = result
+    try {
+      await navigator.clipboard.writeText(snapshot.markdown)
+      if (snapshot === result) status.textContent = t('Markdown copied.', '已复制 Markdown。')
+    } catch {
+      if (!modal.open || !raw.isConnected || snapshot !== result) return
+      view(true)
+      raw.focus()
+      raw.select()
+      status.textContent = t('Clipboard unavailable. Copy the selected text manually.', '剪贴板不可用，请手动复制选中的文字。')
+    }
+  }
+  update()
 }
 let reviewed = null
 function share() {
@@ -645,6 +755,9 @@ function action(a) {
       }
       break
     }
+    case 'pr':
+      prTimeline()
+      break
     case 'export':
       share()
       break

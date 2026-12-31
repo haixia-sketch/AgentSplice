@@ -1,6 +1,6 @@
 # AgentSplice
 
-**Turn a long coding session into a short clip for your pull request.**
+**Turn a long coding session into a Markdown timeline or a short replay for your pull request.**
 
 Keep the failing test, the patch and the passing run. Auto highlights picks at most 12 clips, or up to 36 seconds at the default speed.
 
@@ -14,11 +14,21 @@ The demo uses a fictional debugging session. Compare the technical summary with 
 
 1. Open the editor. Click **1 failure**, then **Auto highlights**. The timeline shrinks from 10 clips to 7.
 2. Click a clip or scrub the timeline. Use the checkboxes to adjust your cut. Press **Space** to play and **← / →** to step.
-3. Select **Export reel**. Save an interactive HTML replay that opens offline, or record a silent 1280 × 720 WebM for an issue or a pull request.
+3. Open **PR timeline** to copy a Markdown table, or use **Export reel** to save an offline HTML replay or record a silent 1280 × 720 WebM.
 
 A log stays in the tab. The editor and the exported viewer use browser APIs, with no account, backend or model keys. For sensitive work, download the editor first, disconnect, then open it locally.
 
-## Choose what leaves the tab
+## Paste a timeline into a pull request
+
+Open **PR timeline** after selecting clips. The table starts with event types in playback order. Steps are numbered within the selection. Consecutive identical rows share a step range. You can add **Technical labels** such as `npm test` or `.ts` and **My captions** written in clip details. Review these optional fields and tick the confirmation box before copying.
+
+![Preview of seven selected clips with technical labels](docs/timeline.png)
+
+Choose **Markdown** to inspect the exact text. **Copy Markdown** puts it on the clipboard, or selects it for manual copying if the browser blocks access. **Save .md** downloads the same text. Long selections keep all steps. Use **Auto highlights** for a shorter table.
+
+The table always omits the source transcript, original filenames, paths, arguments and timestamps. If you write sensitive details into a caption, they may still appear. Known matches are automatically masked in this export. Caption lines are joined and punctuation is escaped for Markdown. Check the preview for missed secrets and verify any inferred status against the original log.
+
+## Choose what leaves the tab in a replay
 
 | Export mode | Event data in the file |
 | --- | --- |
