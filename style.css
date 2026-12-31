@@ -615,6 +615,138 @@ progress {
 .danger {
   color: #ffc0ab;
 }
+dialog:has(#pr) {
+  width: min(626px, 94vw);
+}
+#pr .prInfo {
+  margin: 0 0 12px;
+  color: #c4d2cb;
+}
+.prInfo,
+.prOptions,
+.prOptions label,
+.prConfirm,
+.prBar,
+.prTabs {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.prOptions {
+  gap: 8px 22px;
+  flex-wrap: wrap;
+  margin-bottom: 5px;
+}
+.prOptions label,
+.prConfirm {
+  cursor: pointer;
+  font-weight: 540;
+  padding: 4px 0;
+}
+#pr input {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  margin: 0;
+}
+.prOptions label:has(:disabled) {
+  color: var(--mute);
+  cursor: default;
+}
+.prBar {
+  justify-content: space-between;
+  margin: 16px 0 10px;
+}
+.prTabs {
+  background: #101314;
+  border-radius: 9px;
+  padding: 3px;
+  gap: 0;
+}
+.prTabs button {
+  padding: 6px 12px;
+  color: var(--mute);
+  border-radius: 6px;
+  font-size: 13px;
+}
+.prTabs [aria-pressed='true'] {
+  color: var(--green);
+  background: #293429;
+}
+#prTable,
+#prRaw {
+  border: 1px solid #313738;
+  background: var(--bg);
+  border-radius: 9px;
+  max-height: 40dvh;
+  overflow: auto;
+  scroll-padding-top: 2.5em;
+}
+#prRaw {
+  height: 40dvh;
+  resize: none;
+}
+#prTable h3 {
+  margin: 12px 15px;
+}
+#prTable table {
+  border-spacing: 0;
+  width: 100%;
+  font-size: 13px;
+  text-align: left;
+}
+#prTable td,
+#prTable th {
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+  vertical-align: middle;
+}
+#prTable th {
+  position: sticky;
+  top: 0;
+  color: #bbc7c3;
+  font-weight: 540;
+  background: #222829;
+}
+#prTable td:first-child {
+  font: 12px var(--mono);
+  color: var(--mute);
+  width: 12%;
+}
+#prTable th:first-child {
+  min-width: 44px;
+  white-space: nowrap;
+}
+#prTable svg {
+  vertical-align: -2px;
+  margin-right: 7px;
+}
+#prTable code {
+  display: inline;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: #242a2c;
+  box-decoration-break: clone;
+}
+#prTable:focus-visible {
+  outline: 2px solid var(--green);
+}
+#prWarning {
+  display: block;
+  margin-bottom: 8px;
+}
+.popfoot:has(#prStatus) {
+  flex-wrap: wrap;
+}
+#prStatus:empty {
+  display: none;
+}
+#prStatus:not(:empty) {
+  flex: auto;
+  font-size: 13px;
+  font-weight: 560;
+  color: var(--green);
+}
 summary {
   margin: 14px 0;
   cursor: pointer;
@@ -715,15 +847,47 @@ summary {
     grid-template-columns: 66px 1fr;
   }
 }
-@media (max-width: 610px) {
+@media (max-width: 720px) {
   .tools .outline,
-  .tools .primary {
+  .tools .primary,
+  .tools .accent {
     padding: 9px 11px;
   }
   .tools .outline span,
   .tools .primary span {
     display: none;
   }
+}
+@media (max-width: 500px) {
+  .tools .accent span,
+  #prTable svg {
+    display: none;
+  }
+  #prTable table,
+  #prTable code {
+    font-size: 12px;
+  }
+  .prOptions {
+    gap: 4px 14px;
+    font-size: 13px;
+  }
+  #prTable,
+  #prRaw {
+    max-height: 32dvh;
+  }
+  #prTable td,
+  #prTable th {
+    padding: 6px;
+  }
+  #prTable h3 {
+    font-size: 14px;
+    margin: 8px;
+  }
+  #prTable code {
+    padding: 2px;
+  }
+}
+@media (max-width: 610px) {
   .tools {
     gap: 5px;
   }
@@ -819,8 +983,26 @@ summary {
     gap: 3px;
   }
   .tools .outline,
-  .tools .primary {
+  .tools .primary,
+  .tools .accent {
     padding: 8px;
+  }
+  .tools .tiny {
+    padding: 3px;
+  }
+  .tools .solo {
+    width: 27px;
+  }
+  dialog:has(#pr) .popfoot button {
+    padding: 9px;
+    gap: 5px;
+  }
+  #prTable,
+  #prRaw {
+    max-height: 28dvh;
+  }
+  .prTabs button {
+    padding: 6px 9px;
   }
   .time {
     flex: 0;
